@@ -29,43 +29,18 @@ def get_media():
     if not url:
         return jsonify({'status': 'error', 'message': 'No URL provided'}), 400
 
-    # 1. مسار يوتيوب عبر عميل IOS و ANDROID لتجاوز خطأ 429
-    if 'youtube.com' in url.lower() or 'youtu.be' in url.lower():
-        try:
-            try:
-                yt = YouTube(url, client='IOS')
-            except Exception:
-                yt = YouTube(url, client='ANDROID')
-
-            title = clean_filename(yt.title)
-            if is_audio:
-                stream = yt.streams.get_audio_only()
-            else:
-                stream = yt.streams.filter(progressive=True, file_extension='mp4').order_by('resolution').desc().first()
-                
-            if not stream or not stream.url:
-                return jsonify({'status': 'error', 'message': 'No playable YouTube stream found'}), 400
-                
-            return jsonify({
-                'status': 'success',
-                'title': title,
-                'url': stream.url
-            })
-        except Exception as e:
-            return jsonify({'status': 'error', 'message': f'YouTube error: {str(e)}'}), 500
-
-    # 2. مسار تيك توك المضمون
-    if 'tiktok.com' in url.lower():
+    # 1. مسار يوتيوب وتيك توك عبر التنزيل المباشر من السيرفر لتجنب حظر 403 على الهاتف
+    if any(domain in url.lower() for domain in ['youtube.com', 'youtu.be', 'tiktok.com']):
         base_url = request.host_url.replace("http://", "https://").rstrip("/")
         mode = "audio" if is_audio else "video"
         final_url = f"{base_url}/direct_file?url={quote(url)}&mode={mode}"
         return jsonify({
             'status': 'success',
-            'title': 'Social_by_Islam_TikTok',
+            'title': 'Social_by_Islam_Media',
             'url': final_url
         })
 
-    # 3. مسار باقي المنصات (إنستغرام، فيسبوك، VK، تويتر...)
+    # 2. مسار باقي المنصات (إنستغرام، فيسبوك، VK، تويتر...)
     format_selector = (
         'bestaudio[ext=m4a]/bestaudio/best'
         if is_audio
@@ -106,20 +81,39 @@ def direct_file():
 
     file_id = str(uuid.uuid4())
     ext = 'm4a' if mode == 'audio' else 'mp4'
-    out_path = f"/tmp/{file_id}.{ext}"
-
-    ydl_opts = {
-        'quiet': True,
-        'no_warnings': True,
-        'outtmpl': out_path,
-        'format': 'bestaudio[ext=m4a]/bestaudio/best' if mode == 'audio' else 'best[ext=mp4][vcodec!=none][acodec!=none]/best[vcodec!=none]',
-        'http_headers': {'User-Agent': USER_AGENT}
-    }
+    out_filename = f"{file_id}.{ext}"
+    out_path = f"/tmp/{out_filename}"
 
     try:
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=True)
-            title = clean_filename(info.get('title', 'Social_by_Islam'))
+        # معالجة يوتيوب عبر pytubefix داخل السيرفر (نفس IP السيرفر لتجنب 403)
+        if 'youtube.com' in url.lower() or 'youtu.be' in url.lower():
+            try:
+                yt = YouTube(url, client='IOS')
+            except Exception:
+                yt = YouTube(url, client='ANDROID')
+
+            title = clean_filename(yt.title)
+            if mode == 'audio':
+                stream = yt.streams.get_audio_only()
+            else:
+                stream = yt.streams.filter(progressive=True, file_extension='mp4').order_by('resolution').desc().first()
+
+            if not stream:
+                return "No playable YouTube stream found", 400
+
+            stream.download(output_path="/tmp", filename=out_filename)
+        else:
+            # معالجة تيك توك عبر yt-dlp داخل السيرفر
+            ydl_opts = {
+                'quiet': True,
+                'no_warnings': True,
+                'outtmpl': out_path,
+                'format': 'bestaudio[ext=m4a]/bestaudio/best' if mode == 'audio' else 'best[ext=mp4][vcodec!=none][acodec!=none]/best[vcodec!=none]',
+                'http_headers': {'User-Agent': USER_AGENT}
+            }
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(url, download=True)
+                title = clean_filename(info.get('title', 'Social_by_Islam'))
 
         @after_this_request
         def cleanup(response):
@@ -137,3 +131,4 @@ def direct_file():
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=10000)
+
