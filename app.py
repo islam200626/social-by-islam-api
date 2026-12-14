@@ -1,4 +1,4 @@
-from flask import Flask, request, jsonify, Response, stream_with_context
+from flask import Flask, request, jsonify, Response, stream_with_context, redirect
 from flask_cors import CORS
 from urllib.parse import quote
 import yt_dlp
@@ -8,6 +8,8 @@ import re
 
 app = Flask(__name__)
 CORS(app)
+
+USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
 
 def clean_filename(title):
     cleaned = re.sub(r'[\\/*?:"<>|]', "", str(title))[:50].strip()
@@ -26,11 +28,7 @@ def get_media():
         'quiet': True,
         'no_warnings': True,
         'format': 'bestaudio[ext=m4a]/bestaudio/best' if is_audio else 'best[ext=mp4]/best',
-        'extractor_args': {
-            'youtube': {
-                'player_client': ['tv_embedded', 'mweb', 'web']
-            }
-        }
+        'http_headers': {'User-Agent': USER_AGENT}
     }
 
     if os.path.exists('cookies.txt'):
@@ -50,7 +48,7 @@ def get_media():
             title = clean_filename(info.get('title', 'Social_by_Islam'))
             ext = 'mp3' if is_audio else 'mp4'
             
-            server_domain = "https://" + "social-by-islam-api.onrender.com"
+            server_domain = "https://" + "https://onrender.com"
             force_download_url = f"{server_domain}/stream?url={quote(direct_url)}&filename={quote(title + '.' + ext)}"
             
             return jsonify({
@@ -69,12 +67,19 @@ def stream_file():
     if not file_url:
         return "Missing URL", 400
         
-    req = requests.get(file_url, stream=True)
-    headers = {
-        'Content-Disposition': f'attachment; filename="{filename}"',
-        'Content-Type': req.headers.get('Content-Type', 'application/octet-stream')
-    }
-    return Response(stream_with_context(req.iter_content(chunk_size=1024*256)), headers=headers)
+    try:
+        req = requests.get(file_url, headers={'User-Agent': USER_AGENT}, stream=True, timeout=15)
+        if req.status_code != 200:
+            return redirect(file_url)
+            
+        safe_filename = filename.encode('ascii', 'ignore').decode('ascii') or 'Social_by_Islam_media.mp4'
+        headers = {
+            'Content-Disposition': f'attachment; filename="{safe_filename}"',
+            'Content-Type': req.headers.get('Content-Type', 'application/octet-stream')
+        }
+        return Response(stream_with_context(req.iter_content(chunk_size=1024*128)), headers=headers)
+    except Exception:
+        return redirect(file_url)
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=10000)
