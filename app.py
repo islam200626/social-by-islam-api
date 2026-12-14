@@ -58,10 +58,9 @@ def get_media():
             title = clean_filename(info.get('title', 'Social_by_Islam'))
             ext = 'mp3' if is_audio else 'mp4'
             
-            # إذا كان الرابط من تيك توك، نمرره مع ترويسة تيك توك لكي لا يرفضه الهاتف
             if 'tiktok.com' in url.lower() and not is_audio:
-                my_domain = "https://onrender.com"
-                final_url = f"https://{my_domain}/proxy?url={quote(direct_url)}&filename={quote(title + '.' + ext)}"
+                base_url = request.host_url.replace("http://", "https://").rstrip("/")
+                final_url = f"{base_url}/proxy?url={quote(direct_url)}&filename={quote(title + '.' + ext)}"
             else:
                 final_url = direct_url
             
@@ -78,6 +77,9 @@ def proxy_tiktok():
     file_url = request.args.get('url')
     filename = request.args.get('filename', 'Social_by_Islam.mp4')
     
+    if not file_url:
+        return "Missing URL", 400
+        
     headers = {
         'User-Agent': USER_AGENT,
         'Referer': 'https://tiktok.com'
