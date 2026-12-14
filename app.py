@@ -12,7 +12,7 @@ CORS(app)
 USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
 
 def clean_filename(title):
-    cleaned = re.sub(r'[\\/*?:"<>|]', "", str(title))[:50].strip()
+    cleaned = re.sub(r'[^a-zA-Z0-9_\-\s]', "", str(title))[:40].strip()
     return cleaned if cleaned else "Social_by_Islam_Media"
 
 @app.route('/download', methods=['POST'])
@@ -48,8 +48,8 @@ def get_media():
             title = clean_filename(info.get('title', 'Social_by_Islam'))
             ext = 'mp3' if is_audio else 'mp4'
             
-            server_domain = "https://" + "https://onrender.com"
-            force_download_url = f"{server_domain}/stream?url={quote(direct_url)}&filename={quote(title + '.' + ext)}"
+            my_domain = "https://onrender.com"
+            force_download_url = f"https://{my_domain}/stream?url={quote(direct_url)}&filename={quote(title + '.' + ext)}"
             
             return jsonify({
                 'status': 'success',
@@ -62,19 +62,18 @@ def get_media():
 @app.route('/stream')
 def stream_file():
     file_url = request.args.get('url')
-    filename = request.args.get('filename', 'Social_by_Islam_media.mp4')
+    filename = request.args.get('filename', 'Social_by_Islam.mp4')
     
     if not file_url:
         return "Missing URL", 400
         
     try:
-        req = requests.get(file_url, headers={'User-Agent': USER_AGENT}, stream=True, timeout=15)
+        req = requests.get(file_url, headers={'User-Agent': USER_AGENT}, stream=True, timeout=20)
         if req.status_code != 200:
             return redirect(file_url)
             
-        safe_filename = filename.encode('ascii', 'ignore').decode('ascii') or 'Social_by_Islam_media.mp4'
         headers = {
-            'Content-Disposition': f'attachment; filename="{safe_filename}"',
+            'Content-Disposition': f'attachment; filename="{filename}"',
             'Content-Type': req.headers.get('Content-Type', 'application/octet-stream')
         }
         return Response(stream_with_context(req.iter_content(chunk_size=1024*128)), headers=headers)
