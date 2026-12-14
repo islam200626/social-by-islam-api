@@ -1,11 +1,15 @@
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, Response, stream_with_context
 from flask_cors import CORS
+from urllib.parse import quote
 import yt_dlp
+import requests
 import os
 import re
 
 app = Flask(__name__)
 CORS(app)
+
+USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
 
 def clean_filename(title):
     cleaned = re.sub(r'[^a-zA-Z0-9_\-\s]', "", str(title))[:40].strip()
@@ -24,13 +28,17 @@ def get_media():
     if not url:
         return jsonify({'status': 'error', 'message': 'No URL provided'}), 400
 
+    format_selector = (
+        'bestaudio[ext=m4a]/bestaudio/best'
+        if is_audio
+        else 'best[ext=mp4][acodec!=none]/best[acodec!=none]/best'
+    )
+
     ydl_opts = {
         'quiet': True,
         'no_warnings': True,
-        'format': 'bestaudio[ext=m4a]/bestaudio/best' if is_audio else 'best[ext=mp4]/best',
-        'http_headers': {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
-        }
+        'format': format_selector,
+        'http_headers': {'User-Agent': USER_AGENT}
     }
 
     if os.path.exists('cookies.txt'):
@@ -48,14 +56,38 @@ def get_media():
                 return jsonify({'status': 'error', 'message': 'No direct stream URL found'}), 400
                 
             title = clean_filename(info.get('title', 'Social_by_Islam'))
+            ext = 'mp3' if is_audio else 'mp4'
+            
+            # إذا كان الرابط من تيك توك، نمرره مع ترويسة تيك توك لكي لا يرفضه الهاتف
+            if 'tiktok.com' in url.lower() and not is_audio:
+                my_domain = "https://onrender.com"
+                final_url = f"https://{my_domain}/proxy?url={quote(direct_url)}&filename={quote(title + '.' + ext)}"
+            else:
+                final_url = direct_url
             
             return jsonify({
                 'status': 'success',
                 'title': title,
-                'url': direct_url
+                'url': final_url
             })
     except Exception as e:
         return jsonify({'status': 'error', 'message': str(e)}), 500
+
+@app.route('/proxy')
+def proxy_tiktok():
+    file_url = request.args.get('url')
+    filename = request.args.get('filename', 'Social_by_Islam.mp4')
+    
+    headers = {
+        'User-Agent': USER_AGENT,
+        'Referer': 'https://tiktok.com'
+    }
+    req = requests.get(file_url, headers=headers, stream=True, timeout=30)
+    resp_headers = {
+        'Content-Disposition': f'attachment; filename="{filename}"',
+        'Content-Type': 'video/mp4'
+    }
+    return Response(stream_with_context(req.iter_content(chunk_size=1024*64)), headers=resp_headers)
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=10000)
