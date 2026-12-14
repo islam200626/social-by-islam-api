@@ -1,10 +1,10 @@
-from flask import Flask, request, jsonify, Response, stream_with_context
+from flask import Flask, request, jsonify, send_file, after_this_request
 from flask_cors import CORS
 from urllib.parse import quote
 import yt_dlp
-import requests
 import os
 import re
+import uuid
 
 app = Flask(__name__)
 CORS(app)
@@ -28,11 +28,23 @@ def get_media():
     if not url:
         return jsonify({'status': 'error', 'message': 'No URL provided'}), 400
 
-    # إجبار جلب الصوت فقط في MP3، وإجبار جلب صورة + صوت (vcodec!=none) في MP4
-    if is_audio:
-        format_selector = 'bestaudio[ext=m4a]/bestaudio/best'
-    else:
-        format_selector = 'best[ext=mp4][vcodec!=none][acodec!=none]/best[vcodec!=none][acodec!=none]/best[vcodec!=none]'
+    # إذا كان الرابط من تيك توك، نستخدم التنزيل المباشر المضمون بالكوكيز عبر /direct_file
+    if 'tiktok.com' in url.lower():
+        base_url = request.host_url.replace("http://", "https://").rstrip("/")
+        mode = "audio" if is_audio else "video"
+        final_url = f"{base_url}/direct_file?url={quote(url)}&mode={mode}"
+        return jsonify({
+            'status': 'success',
+            'title': 'Social_by_Islam_TikTok',
+            'url': final_url
+        })
+
+    # لباقي المنصات: استخراج الرابط السريع
+    format_selector = (
+        'bestaudio[ext=m4a]/bestaudio/best'
+        if is_audio
+        else 'best[ext=mp4][vcodec!=none][acodec!=none]/best[vcodec!=none][acodec!=none]/best[vcodec!=none]'
+    )
 
     ydl_opts = {
         'quiet': True,
@@ -48,48 +60,57 @@ def get_media():
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=False)
             direct_url = info.get('url')
-            
             if not direct_url and 'entries' in info and info['entries']:
                 direct_url = info['entries'][0].get('url')
-                
             if not direct_url:
                 return jsonify({'status': 'error', 'message': 'No direct stream URL found'}), 400
                 
             title = clean_filename(info.get('title', 'Social_by_Islam'))
-            ext = 'mp3' if is_audio else 'mp4'
-            
-            if 'tiktok.com' in url.lower() and not is_audio:
-                base_url = request.host_url.replace("http://", "https://").rstrip("/")
-                final_url = f"{base_url}/proxy?url={quote(direct_url)}&filename={quote(title + '.' + ext)}"
-            else:
-                final_url = direct_url
-            
             return jsonify({
                 'status': 'success',
                 'title': title,
-                'url': final_url
+                'url': direct_url
             })
     except Exception as e:
         return jsonify({'status': 'error', 'message': str(e)}), 500
 
-@app.route('/proxy')
-def proxy_tiktok():
-    file_url = request.args.get('url')
-    filename = request.args.get('filename', 'Social_by_Islam.mp4')
-    
-    if not file_url:
+@app.route('/direct_file')
+def direct_file():
+    url = request.args.get('url')
+    mode = request.args.get('mode', 'video')
+    if not url:
         return "Missing URL", 400
-        
-    headers = {
-        'User-Agent': USER_AGENT,
-        'Referer': 'https://tiktok.com'
+
+    file_id = str(uuid.uuid4())
+    ext = 'm4a' if mode == 'audio' else 'mp4'
+    out_path = f"/tmp/{file_id}.{ext}"
+
+    ydl_opts = {
+        'quiet': True,
+        'no_warnings': True,
+        'outtmpl': out_path,
+        'format': 'bestaudio[ext=m4a]/bestaudio/best' if mode == 'audio' else 'best[ext=mp4][vcodec!=none][acodec!=none]/best[vcodec!=none]',
+        'http_headers': {'User-Agent': USER_AGENT}
     }
-    req = requests.get(file_url, headers=headers, stream=True, timeout=30)
-    resp_headers = {
-        'Content-Disposition': f'attachment; filename="{filename}"',
-        'Content-Type': 'video/mp4'
-    }
-    return Response(stream_with_context(req.iter_content(chunk_size=1024*64)), headers=resp_headers)
+
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+            title = clean_filename(info.get('title', 'Social_by_Islam'))
+
+        @after_this_request
+        def cleanup(response):
+            try:
+                if os.path.exists(out_path):
+                    os.remove(out_path)
+            except Exception:
+                pass
+            return response
+
+        download_name = f"{title}.{'mp3' if mode == 'audio' else 'mp4'}"
+        return send_file(out_path, as_attachment=True, download_name=download_name)
+    except Exception as e:
+        return str(e), 500
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=10000)
