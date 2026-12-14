@@ -29,10 +29,14 @@ def get_media():
     if not url:
         return jsonify({'status': 'error', 'message': 'No URL provided'}), 400
 
-    # 1. مسار يوتيوب عبر مكتبة pytubefix (بدون كوكيز وبدون حظر البوتات)
+    # 1. مسار يوتيوب عبر عميل IOS و ANDROID لتجاوز خطأ 429
     if 'youtube.com' in url.lower() or 'youtu.be' in url.lower():
         try:
-            yt = YouTube(url, client='WEB')
+            try:
+                yt = YouTube(url, client='IOS')
+            except Exception:
+                yt = YouTube(url, client='ANDROID')
+
             title = clean_filename(yt.title)
             if is_audio:
                 stream = yt.streams.get_audio_only()
