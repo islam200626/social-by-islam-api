@@ -1,5 +1,6 @@
 from flask import Flask, request, jsonify, Response, stream_with_context
 from flask_cors import CORS
+from urllib.parse import quote
 import yt_dlp
 import requests
 import os
@@ -24,8 +25,10 @@ def get_media():
         'quiet': True,
         'no_warnings': True,
         'format': 'bestaudio[ext=m4a]/bestaudio/best' if is_audio else 'best[ext=mp4]/best',
-        'http_headers': {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+        'extractor_args': {
+            'youtube': {
+                'player_client': ['tv_embedded', 'mweb', 'web']
+            }
         }
     }
 
@@ -39,8 +42,7 @@ def get_media():
             title = clean_filename(info.get('title', 'Social_by_Islam'))
             ext = 'mp3' if is_audio else 'mp4'
             
-            # إنشاء رابط تنزيل إجباري يمر عبر السيرفر
-            from urllib.parse import quote
+            # الرابط الصحيح الكامل لسيرفرك مع مسار /stream للحفظ الإجباري في الهاتف
             force_download_url = f"https://onrender.com{quote(direct_url)}&filename={quote(title + '.' + ext)}"
             
             return jsonify({
