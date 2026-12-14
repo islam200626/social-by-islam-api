@@ -28,11 +28,11 @@ def get_media():
     if not url:
         return jsonify({'status': 'error', 'message': 'No URL provided'}), 400
 
-    format_selector = (
-        'bestaudio[ext=m4a]/bestaudio/best'
-        if is_audio
-        else 'best[ext=mp4][acodec!=none]/best[acodec!=none]/best'
-    )
+    # إجبار جلب الصوت فقط في MP3، وإجبار جلب صورة + صوت (vcodec!=none) في MP4
+    if is_audio:
+        format_selector = 'bestaudio[ext=m4a]/bestaudio/best'
+    else:
+        format_selector = 'best[ext=mp4][vcodec!=none][acodec!=none]/best[vcodec!=none][acodec!=none]/best[vcodec!=none]'
 
     ydl_opts = {
         'quiet': True,
